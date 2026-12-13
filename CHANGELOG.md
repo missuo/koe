@@ -4,6 +4,10 @@ All notable user-facing changes to Koe are documented here.
 
 ## Unreleased
 
+### Added
+
+- **You can now use a mouse side button as the trigger.** In Settings, click **Record** and press the mouse button you want (Back, Forward, middle, or any extra button). You can also set it in `~/.koe/config.yaml`, for example `trigger_key: "mouse_button_4"`. The button works with hold, toggle, and double-tap modes. While it is the trigger, its normal action (for example Back in a browser) is turned off. Left and right click can't be used.
+
 ### Removed
 
 - **WeType (On-Device) ASR provider has been removed.** Following a cease-and-desist letter from Tencent regarding WeChat Input Method (微信输入法), all WeType offline speech-to-text code, model manifests, and UI options have been removed from Koe. If you previously used WeType, switch to another ASR provider in Settings (such as Apple Speech, MLX, Sherpa-ONNX, or a cloud provider).
