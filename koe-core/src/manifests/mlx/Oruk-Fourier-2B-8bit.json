@@ -51,12 +51,6 @@
             "size": 1434,
             "sha256": "f50e6b694fbf4a683206e37869990d68333fe95d285730f084c838a34b0d98c2",
             "url": "https://huggingface.co/oruk/oruk-fourier-2b/resolve/5291af68b00f0ed291d87f9d2730cf115b56b9cc/mlx/8bit/chat_template.jinja"
-        },
-        {
-            "name": "hub_config.json",
-            "size": 2479,
-            "sha256": "5bc1d99c141fc866b61efca97dcbc6412a38db25ff0934c38bf7b46fa09485a2",
-            "url": "https://huggingface.co/oruk/oruk-fourier-2b/resolve/5291af68b00f0ed291d87f9d2730cf115b56b9cc/config.json"
         }
     ]
 }

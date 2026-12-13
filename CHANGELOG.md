@@ -7,6 +7,15 @@ All notable user-facing changes to Koe are documented here.
 ### Added
 
 - **Optional Oruk Fourier 2B 8-bit MLX ASR model (`mlx/Oruk-Fourier-2B-8bit`).** Adds an opt-in English-only Qwen3-ASR-architecture MLX 8-bit model manifest (~2.5 GB, CC BY-NC 4.0 non-commercial license) for Apple Silicon alongside the existing Qwen3-ASR 4-bit models. The default MLX model (`mlx/Qwen3-ASR-0.6B-4bit`) is unchanged.
+- **You can now use a mouse side button as the trigger.** In Settings, click **Record** and press the mouse button you want (Back, Forward, middle, or any extra button). You can also set it in `~/.koe/config.yaml`, for example `trigger_key: "mouse_button_4"`. The button works with hold, toggle, and double-tap modes. While it is the trigger, its normal action (for example Back in a browser) is turned off. Left and right click can't be used.
+
+### Changed
+
+- **The Settings window is now fully localized in Simplified Chinese.** Menu-bar items, permission prompts, and the overlay's status text were already translated, but the Settings window and Setup Wizard were built from hard-coded English strings, so a Chinese system still showed English for every pane (ASR, LLM, Controls, Overlay, Dictionary, Prompt, Templates, About) and for the runtime status lines that appear after pressing Test. All of those strings now go through `KoeLocalizedString`, and the keycap names, modifier labels, and default LLM profile names are localized too. Existing zh-Hans users get the whole interface in Chinese; English is unchanged.
+
+### Removed
+
+- **WeType (On-Device) ASR provider has been removed.** Following a cease-and-desist letter from Tencent regarding WeChat Input Method (微信输入法), all WeType offline speech-to-text code, model manifests, and UI options have been removed from Koe. If you previously used WeType, switch to another ASR provider in Settings (such as Apple Speech, MLX, Sherpa-ONNX, or a cloud provider).
 
 ## 1.0.33 - 2026-10-17
 
