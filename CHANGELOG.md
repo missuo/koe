@@ -6,6 +6,7 @@ All notable user-facing changes to Koe are documented here.
 
 ### Added
 
+- **Optional Oruk Fourier 2B 8-bit MLX ASR model (`mlx/Oruk-Fourier-2B-8bit`).** Adds an opt-in English-only Qwen3-ASR-architecture MLX 8-bit model manifest (~2.5 GB, CC BY-NC 4.0 non-commercial license) for Apple Silicon alongside the existing Qwen3-ASR 4-bit models. The default MLX model (`mlx/Qwen3-ASR-0.6B-4bit`) is unchanged.
 - **You can now use a mouse side button as the trigger.** In Settings, click **Record** and press the mouse button you want (Back, Forward, middle, or any extra button). You can also set it in `~/.koe/config.yaml`, for example `trigger_key: "mouse_button_4"`. The button works with hold, toggle, and double-tap modes. While it is the trigger, its normal action (for example Back in a browser) is turned off. Left and right click can't be used.
 
 ### Changed
