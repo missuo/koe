@@ -148,7 +148,6 @@
 "asr.provider.appleSpeech" = "Apple Speech (On-Device)";
 "asr.provider.mlx" = "MLX (Apple Silicon)";
 "asr.provider.sherpaOnnx" = "Sherpa-ONNX";
-"asr.provider.wetype" = "WeType (On-Device)";
 "asr.authMode" = "Auth Mode";
 "asr.authMode.newConsole" = "New Console";
 "asr.authMode.legacyConsole" = "Legacy Console";
@@ -180,7 +179,6 @@
 "asr.placeholder.bigmodelApiKey" = "API Key from bigmodel.cn";
 "asr.placeholder.mimoApiKey" = "API Key from xiaomimimo.com";
 "asr.hint.doubaoime" = "No configuration needed — no API key or account required. Recognition runs on a built-in free cloud service, so an active network connection is required while dictating.";
-"asr.hint.wetype" = "Note: in our testing this on-device model supports Chinese only. Other languages are not recognized.";
 
 /* llm */
 "llm.section.profiles" = "Profiles";
@@ -277,6 +275,10 @@
 "hotkey.leftControl" = "Left Control (⌃)";
 "hotkey.rightControl" = "Right Control (⌃)";
 "hotkey.fnGlobe" = "Fn (Globe)";
+"hotkey.mouseButtonMiddle" = "Middle Mouse Button";
+"hotkey.mouseButtonBack" = "Mouse Button 4 (Back)";
+"hotkey.mouseButtonForward" = "Mouse Button 5 (Forward)";
+"hotkey.mouseButtonNumber" = "Mouse Button %ld";
 
 /* dictionary */
 "dictionary.description" = "User dictionary — one term per line. These terms are prioritized during LLM correction. Lines starting with # are comments.";

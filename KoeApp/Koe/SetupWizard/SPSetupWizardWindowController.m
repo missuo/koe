@@ -440,12 +440,45 @@ static NSString *normalizedHotkeyComboValue(NSString *value) {
   return [parts componentsJoinedByString:@"+"];
 }
 
+/// One-based mouse button number from a "mouse_button_N" value, or 0 when the
+/// value is not a bindable mouse button (left and right click never are).
+/// Mirrors HotkeySection::parse_mouse_button in koe-core.
+static NSInteger mouseButtonNumberFromHotkeyValue(NSString *value) {
+  NSString *prefix = @"mouse_button_";
+  NSString *lowercaseValue = value.lowercaseString;
+  if (![lowercaseValue hasPrefix:prefix])
+    return 0;
+  NSString *numberPart = [lowercaseValue substringFromIndex:prefix.length];
+  if (!isNumericKeycode(numberPart))
+    return 0;
+  NSInteger number = numberPart.integerValue;
+  return (number >= 3 && number <= 32) ? number : 0;
+}
+
+static NSString *displayNameForMouseButtonNumber(NSInteger number) {
+  switch (number) {
+  case 3:
+    return KoeLocalizedString(@"hotkey.mouseButtonMiddle");
+  case 4:
+    return KoeLocalizedString(@"hotkey.mouseButtonBack");
+  case 5:
+    return KoeLocalizedString(@"hotkey.mouseButtonForward");
+  default:
+    return [NSString stringWithFormat:KoeLocalizedString(@"hotkey.mouseButtonNumber"),
+                                      (long)number];
+  }
+}
+
 static NSString *normalizedHotkeyValue(NSString *value) {
   NSString *trimmedValue = [value
       stringByTrimmingCharactersInSet:[NSCharacterSet
                                           whitespaceAndNewlineCharacterSet]];
   if ([presetHotkeyValues() containsObject:trimmedValue])
     return trimmedValue;
+  NSInteger mouseButton = mouseButtonNumberFromHotkeyValue(trimmedValue);
+  if (mouseButton > 0) {
+    return [NSString stringWithFormat:@"mouse_button_%ld", (long)mouseButton];
+  }
   if (isNumericKeycode(trimmedValue)) {
     return [NSString stringWithFormat:@"%ld", (long)trimmedValue.integerValue];
   }
@@ -471,6 +504,9 @@ static NSString *displayNameForHotkeyValue(NSString *value) {
     return KoeLocalizedString(@"hotkey.rightControl");
   if ([normalizedValue isEqualToString:@"fn"])
     return KoeLocalizedString(@"hotkey.fnGlobe");
+  NSInteger mouseButton = mouseButtonNumberFromHotkeyValue(normalizedValue);
+  if (mouseButton > 0)
+    return displayNameForMouseButtonNumber(mouseButton);
   NSString *normalizedCombo = normalizedHotkeyComboValue(normalizedValue);
   if (normalizedCombo.length > 0) {
     NSMutableArray<NSString *> *parts = [NSMutableArray array];
@@ -496,6 +532,7 @@ static NSString *displayNameForHotkeyValue(NSString *value) {
 static BOOL hotkeyValueUsesCustomPopupItem(NSString *value) {
   NSString *normalizedValue = normalizedHotkeyValue(value);
   return isNumericKeycode(normalizedValue) ||
+         mouseButtonNumberFromHotkeyValue(normalizedValue) > 0 ||
          normalizedHotkeyComboValue(normalizedValue).length > 0;
 }
 
@@ -796,7 +833,6 @@ static NSString *SPCondensedProviderError(NSString *raw) {
 // privacy-notice height at build time).
 @property(nonatomic, assign) CGFloat asrMimoRequiredPaneHeight;
 @property(nonatomic, assign) CGFloat asrDoubaoImeRequiredPaneHeight;
-@property(nonatomic, assign) CGFloat asrWetypeRequiredPaneHeight;
 
 // Apple Speech locale selection
 @property(nonatomic, strong) NSPopUpButton *appleSpeechLocalePopup;
@@ -1288,7 +1324,6 @@ static NSString *SPCondensedProviderError(NSString *raw) {
   NSDictionary *localProviderLabels = @{
     @"mlx" : KoeLocalizedString(@"asr.provider.mlx"),
     @"sherpa-onnx" : KoeLocalizedString(@"asr.provider.sherpaOnnx"),
-    @"wetype" : KoeLocalizedString(@"asr.provider.wetype"),
   };
   for (NSString *provider in supportedLocalProviders) {
     NSString *label = localProviderLabels[provider];
@@ -1601,24 +1636,6 @@ static NSString *SPCondensedProviderError(NSString *raw) {
   [pane addSubview:doubaoImeNote];
   self.asrDoubaoImeRequiredPaneHeight =
       ceil(contentHeight - NSMinY(doubaoImeNote.frame)) + 56.0;
-
-  // WeType language note — in testing the on-device model only reliably
-  // recognizes Chinese; say so under its model rows.
-  NSTextField *wetypeNote = [NSTextField wrappingLabelWithString:
-      KoeLocalizedString(@"asr.hint.wetype")];
-  wetypeNote.font = [NSFont systemFontOfSize:11];
-  wetypeNote.textColor = [NSColor systemOrangeColor];
-  CGFloat wetypeNoteH = [self fittingHeightForWrappingLabel:wetypeNote
-                                                      width:noteW];
-  // Below the model progress row, clear of every model-management control.
-  CGFloat wetypeNoteTop = NSMinY(self.modelProgressBar.frame) - 18.0;
-  wetypeNote.frame =
-      NSMakeRect(noteX, wetypeNoteTop - wetypeNoteH, noteW, wetypeNoteH);
-  wetypeNote.tag = 1013;
-  wetypeNote.hidden = YES;
-  [pane addSubview:wetypeNote];
-  self.asrWetypeRequiredPaneHeight =
-      ceil(contentHeight - NSMinY(wetypeNote.frame)) + 56.0;
 
   // Test result label — pinned to the bottom of the form card rather than to a
   // fixed row, because the pane's height changes with the provider: anchored to
@@ -2761,9 +2778,12 @@ static NSString *SPCondensedProviderError(NSString *raw) {
   [self updateHotkeyRecordingButtons];
 
   __weak typeof(self) weakSelf = self;
+  // Mouse buttons other than left/right click (middle, back, forward, …)
+  // are recorded too, as long as the click lands on this window.
   self.hotkeyRecordingMonitor = [NSEvent
       addLocalMonitorForEventsMatchingMask:(NSEventMaskKeyDown |
-                                            NSEventMaskFlagsChanged)
+                                            NSEventMaskFlagsChanged |
+                                            NSEventMaskOtherMouseDown)
                                    handler:^NSEvent *(NSEvent *event) {
                                      if (![weakSelf.recordingHotkeyTarget
                                              isEqualToString:target]) {
@@ -2772,6 +2792,20 @@ static NSString *SPCondensedProviderError(NSString *raw) {
 
                                      if (event.type == NSEventTypeKeyDown &&
                                          event.keyCode == 53) {
+                                       [weakSelf endHotkeyRecording];
+                                       return nil;
+                                     }
+
+                                     if (event.type ==
+                                         NSEventTypeOtherMouseDown) {
+                                       NSString *mouseValue = [NSString
+                                           stringWithFormat:
+                                               @"mouse_button_%ld",
+                                               (long)event.buttonNumber + 1];
+                                       [weakSelf
+                                           selectHotkeyValue:
+                                               normalizedHotkeyValue(mouseValue)
+                                                     inPopup:popup];
                                        [weakSelf endHotkeyRecording];
                                        return nil;
                                      }
@@ -4498,8 +4532,6 @@ static const CGFloat kAsrStatusStripHeight = 34.0;
   height = MAX(height, self.asrMimoRequiredPaneHeight + kAsrStatusStripHeight);
   height = MAX(height,
                self.asrDoubaoImeRequiredPaneHeight + kAsrStatusStripHeight);
-  height = MAX(height,
-               self.asrWetypeRequiredPaneHeight + kAsrStatusStripHeight);
   return height;
 }
 
@@ -4658,14 +4690,9 @@ static const CGFloat kAsrStatusStripHeight = 34.0;
     [self updateModelStatusLabel];
   }
 
-  // Provider-specific notes: DoubaoIME's no-configuration note and WeType's
-  // Chinese-only note.
+  // Provider-specific note: DoubaoIME's no-configuration note.
   [self setHidden:!isDoubaoIme
       forViewsMatchingTags:[NSIndexSet indexSetWithIndex:1012]
-                    inView:self.currentPaneView];
-  BOOL isWetype = [selectedProvider isEqualToString:@"wetype"];
-  [self setHidden:!isWetype
-      forViewsMatchingTags:[NSIndexSet indexSetWithIndex:1013]
                     inView:self.currentPaneView];
 
   // Hide test button for local providers (no remote connection to test)
@@ -5695,8 +5722,6 @@ static void appleSpeechInstallCallback(void *ctx, int32_t eventType,
       currentModel = configGet(@"asr.mlx.model");
     } else if ([provider isEqualToString:@"sherpa-onnx"]) {
       currentModel = configGet(@"asr.sherpa-onnx.model");
-    } else if ([provider isEqualToString:@"wetype"]) {
-      currentModel = configGet(@"asr.wetype.model");
     }
     if (currentModel.length > 0) {
       for (NSInteger i = 0; i < self.localModelPopup.numberOfItems; i++) {
@@ -6036,10 +6061,6 @@ static void appleSpeechInstallCallback(void *ctx, int32_t eventType,
       NSString *modelPath = self.localModelPopup.selectedItem.representedObject;
       if (modelPath)
         saveOk &= configSet(@"asr.sherpa-onnx.model", modelPath);
-    } else if ([selectedProvider isEqualToString:@"wetype"]) {
-      NSString *modelPath = self.localModelPopup.selectedItem.representedObject;
-      if (modelPath)
-        saveOk &= configSet(@"asr.wetype.model", modelPath);
     }
   }
 

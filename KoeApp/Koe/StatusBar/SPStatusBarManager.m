@@ -205,6 +205,15 @@ static NSString *displayNameForHotkeyValue(NSString *value) {
     if ([value isEqualToString:@"fn"]) {
         return KoeLocalizedString(@"hotkey.fnGlobe");
     }
+    if ([value hasPrefix:@"mouse_button_"]) {
+        NSInteger number = [value substringFromIndex:@"mouse_button_".length].integerValue;
+        switch (number) {
+            case 3: return KoeLocalizedString(@"hotkey.mouseButtonMiddle");
+            case 4: return KoeLocalizedString(@"hotkey.mouseButtonBack");
+            case 5: return KoeLocalizedString(@"hotkey.mouseButtonForward");
+            default: return [NSString stringWithFormat:KoeLocalizedString(@"hotkey.mouseButtonNumber"), (long)number];
+        }
+    }
     NSString *normalizedCombo = normalizedHotkeyComboValue(value);
     if (normalizedCombo.length > 0) {
         NSMutableArray<NSString *> *parts = [NSMutableArray array];

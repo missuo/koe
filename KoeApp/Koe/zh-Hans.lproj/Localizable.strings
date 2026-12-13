@@ -148,7 +148,6 @@
 "asr.provider.appleSpeech" = "Apple 语音识别（本机）";
 "asr.provider.mlx" = "MLX（Apple 芯片）";
 "asr.provider.sherpaOnnx" = "Sherpa-ONNX";
-"asr.provider.wetype" = "微信输入法（本机）";
 "asr.authMode" = "鉴权方式";
 "asr.authMode.newConsole" = "新版控制台";
 "asr.authMode.legacyConsole" = "旧版控制台";
@@ -180,7 +179,6 @@
 "asr.placeholder.bigmodelApiKey" = "bigmodel.cn 的 API Key";
 "asr.placeholder.mimoApiKey" = "xiaomimimo.com 的 API Key";
 "asr.hint.doubaoime" = "无需任何配置，也不需要 API Key 或账号。识别走内置的免费云服务，因此听写时需要联网。";
-"asr.hint.wetype" = "注意：实测这个本机模型只支持中文，其它语言无法识别。";
 
 /* llm */
 "llm.section.profiles" = "配置档";
@@ -277,6 +275,10 @@
 "hotkey.leftControl" = "左 Control (⌃)";
 "hotkey.rightControl" = "右 Control (⌃)";
 "hotkey.fnGlobe" = "Fn（地球键）";
+"hotkey.mouseButtonMiddle" = "鼠标中键";
+"hotkey.mouseButtonBack" = "鼠标按键 4（后退）";
+"hotkey.mouseButtonForward" = "鼠标按键 5（前进）";
+"hotkey.mouseButtonNumber" = "鼠标按键 %ld";
 
 /* dictionary */
 "dictionary.description" = "用户词典 —— 每行一个词条，这些词会在大模型纠错时被优先考虑。以 # 开头的行是注释。";

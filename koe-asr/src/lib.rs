@@ -55,8 +55,6 @@ pub mod qwen;
 #[cfg(feature = "sherpa-onnx")]
 pub mod sherpa_onnx;
 pub mod transcript;
-#[cfg(feature = "wetype-offline")]
-pub mod wetype;
 
 #[cfg(feature = "apple-speech")]
 pub use apple_speech::{AppleSpeechConfig, AppleSpeechProvider};
@@ -74,5 +72,3 @@ pub use qwen::QwenAsrProvider;
 #[cfg(feature = "sherpa-onnx")]
 pub use sherpa_onnx::{SherpaOnnxConfig, SherpaOnnxProvider};
 pub use transcript::TranscriptAggregator;
-#[cfg(feature = "wetype-offline")]
-pub use wetype::{ensure_model, model_present, ModelAsset, WeTypeModelSpec, WeTypeOfflineProvider};

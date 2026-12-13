@@ -12,7 +12,7 @@ generate:
 	cd KoeApp && xcodegen generate
 
 build-rust:
-	cargo build --manifest-path koe-core/Cargo.toml --release --target $(ARCH) --no-default-features --features "apple-speech,wetype-offline"
+	cargo build --manifest-path koe-core/Cargo.toml --release --target $(ARCH) --no-default-features --features "apple-speech"
 	cargo build --package koe-cli --release --target $(ARCH)
 
 build-xcode:
@@ -23,9 +23,9 @@ install-cli:
 	APP_DIR="$$APP_ROOT/Contents/MacOS"; \
 	cp target/$(ARCH)/release/koe "$$APP_DIR/koe-cli"; \
 	chmod +x "$$APP_DIR/koe-cli"; \
-	ENT="KoeApp/Koe/Koe.entitlements"; \
 	if security find-identity -p codesigning -v 2>/dev/null | grep -q "Koe Dev"; then \
 		echo "Signing with stable identity 'Koe Dev' (Hardened Runtime — TCC permissions survive upgrades)"; \
+		ENT="KoeApp/Koe/Koe-dev.entitlements"; \
 		codesign --force --deep --sign "Koe Dev" --options runtime --entitlements "$$ENT" --timestamp=none "$$APP_ROOT"; \
 	else \
 		echo "No 'Koe Dev' identity in keychain — ad-hoc signing (TCC re-prompts every build; run scripts/setup-codesign-identity.sh once to fix)"; \
