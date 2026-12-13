@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+step() {
+  local label="$1"
+  shift
+  local start end
+  start=$(date +%s)
+  echo "==> $label"
+  "$@"
+  end=$(date +%s)
+  echo "    done in $((end - start))s"
+}
+
+install_apt_packages() {
+  local packages=(
+    build-essential
+    cmake
+    libopus-dev
+    libsqlite3-dev
+  )
+  local missing=()
+  local pkg
+  for pkg in "${packages[@]}"; do
+    if ! dpkg-query -W -f='${Status}\n' "$pkg" 2>/dev/null | grep -q "install ok installed"; then
+      missing+=("$pkg")
+    fi
+  done
+  if ! command -v pkg-config >/dev/null 2>&1; then
+    missing+=(pkg-config)
+  fi
+
+  if (( ${#missing[@]} == 0 )); then
+    echo "    system packages already installed"
+    return
+  fi
+
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${missing[@]}"
+}
+
+install_rust() {
+  export PATH="$HOME/.cargo/bin:$PATH"
+  if ! command -v rustup >/dev/null 2>&1; then
+    curl --proto '=https' --tlsv1.2 -sSf --compressed https://sh.rustup.rs \
+      | sh -s -- -y --default-toolchain stable --profile minimal --component rustfmt,clippy
+  else
+    echo "    rustup already installed ($(rustc --version))"
+  fi
+
+  # Ensure ~/.cargo/bin is explicitly on PATH in shell profiles so Amp
+  # preserves it when normalizing startup files for project snapshots.
+  local profile
+  for profile in "$HOME/.profile" "$HOME/.bashrc"; do
+    if ! grep -Fq 'export PATH="$HOME/.cargo/bin:$PATH"' "$profile" 2>/dev/null; then
+      printf '\nexport PATH="$HOME/.cargo/bin:$PATH"\n' >> "$profile"
+    fi
+  done
+}
+
+prewarm_rust() {
+  export PATH="$HOME/.cargo/bin:$PATH"
+  cargo fetch --locked
+  cargo test --no-run -p koe-asr
+  cargo test --no-run -p koe-core --no-default-features
+  cargo test --no-run -p koe-cli
+}
+
+step "Install system build packages" install_apt_packages
+step "Install Rust toolchain" install_rust
+step "Fetch and prebuild Rust workspace tests" prewarm_rust

@@ -15,11 +15,10 @@ name = "koe_core"
 crate-type = ["staticlib", "lib"]
 
 [features]
-default = ["mlx", "apple-speech", "sherpa-onnx", "wetype-offline"]
+default = ["mlx", "apple-speech", "sherpa-onnx"]
 mlx = ["koe-asr/mlx"]
 apple-speech = ["koe-asr/apple-speech"]
 sherpa-onnx = ["koe-asr/sherpa-onnx"]
-wetype-offline = ["koe-asr/wetype-offline"]
 
 [dependencies]
 async-trait.workspace = true
