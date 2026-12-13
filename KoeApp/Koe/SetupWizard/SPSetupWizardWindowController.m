@@ -791,7 +791,6 @@ static NSString *SPCondensedProviderError(NSString *raw) {
 // privacy-notice height at build time).
 @property(nonatomic, assign) CGFloat asrMimoRequiredPaneHeight;
 @property(nonatomic, assign) CGFloat asrDoubaoImeRequiredPaneHeight;
-@property(nonatomic, assign) CGFloat asrWetypeRequiredPaneHeight;
 
 // Apple Speech locale selection
 @property(nonatomic, strong) NSPopUpButton *appleSpeechLocalePopup;
@@ -1280,7 +1279,6 @@ static NSString *SPCondensedProviderError(NSString *raw) {
   NSDictionary *localProviderLabels = @{
     @"mlx" : @"MLX (Apple Silicon)",
     @"sherpa-onnx" : @"Sherpa-ONNX",
-    @"wetype" : @"WeType (On-Device)",
   };
   for (NSString *provider in supportedLocalProviders) {
     NSString *label = localProviderLabels[provider];
@@ -1598,25 +1596,6 @@ static NSString *SPCondensedProviderError(NSString *raw) {
   [pane addSubview:doubaoImeNote];
   self.asrDoubaoImeRequiredPaneHeight =
       ceil(contentHeight - NSMinY(doubaoImeNote.frame)) + 56.0;
-
-  // WeType language note — in testing the on-device model only reliably
-  // recognizes Chinese; say so under its model rows.
-  NSTextField *wetypeNote = [NSTextField wrappingLabelWithString:
-      @"Note: in our testing this on-device model supports Chinese only. "
-      @"Other languages are not recognized."];
-  wetypeNote.font = [NSFont systemFontOfSize:11];
-  wetypeNote.textColor = [NSColor systemOrangeColor];
-  CGFloat wetypeNoteH = [self fittingHeightForWrappingLabel:wetypeNote
-                                                      width:noteW];
-  // Below the model progress row, clear of every model-management control.
-  CGFloat wetypeNoteTop = NSMinY(self.modelProgressBar.frame) - 18.0;
-  wetypeNote.frame =
-      NSMakeRect(noteX, wetypeNoteTop - wetypeNoteH, noteW, wetypeNoteH);
-  wetypeNote.tag = 1013;
-  wetypeNote.hidden = YES;
-  [pane addSubview:wetypeNote];
-  self.asrWetypeRequiredPaneHeight =
-      ceil(contentHeight - NSMinY(wetypeNote.frame)) + 56.0;
 
   // Test result label — pinned to the bottom of the form card rather than to a
   // fixed row, because the pane's height changes with the provider: anchored to
@@ -4509,8 +4488,6 @@ static const CGFloat kAsrStatusStripHeight = 34.0;
   height = MAX(height, self.asrMimoRequiredPaneHeight + kAsrStatusStripHeight);
   height = MAX(height,
                self.asrDoubaoImeRequiredPaneHeight + kAsrStatusStripHeight);
-  height = MAX(height,
-               self.asrWetypeRequiredPaneHeight + kAsrStatusStripHeight);
   return height;
 }
 
@@ -4669,14 +4646,9 @@ static const CGFloat kAsrStatusStripHeight = 34.0;
     [self updateModelStatusLabel];
   }
 
-  // Provider-specific notes: DoubaoIME's no-configuration note and WeType's
-  // Chinese-only note.
+  // Provider-specific note: DoubaoIME's no-configuration note.
   [self setHidden:!isDoubaoIme
       forViewsMatchingTags:[NSIndexSet indexSetWithIndex:1012]
-                    inView:self.currentPaneView];
-  BOOL isWetype = [selectedProvider isEqualToString:@"wetype"];
-  [self setHidden:!isWetype
-      forViewsMatchingTags:[NSIndexSet indexSetWithIndex:1013]
                     inView:self.currentPaneView];
 
   // Hide test button for local providers (no remote connection to test)
@@ -5708,8 +5680,6 @@ static void appleSpeechInstallCallback(void *ctx, int32_t eventType,
       currentModel = configGet(@"asr.mlx.model");
     } else if ([provider isEqualToString:@"sherpa-onnx"]) {
       currentModel = configGet(@"asr.sherpa-onnx.model");
-    } else if ([provider isEqualToString:@"wetype"]) {
-      currentModel = configGet(@"asr.wetype.model");
     }
     if (currentModel.length > 0) {
       for (NSInteger i = 0; i < self.localModelPopup.numberOfItems; i++) {
@@ -6052,10 +6022,6 @@ static void appleSpeechInstallCallback(void *ctx, int32_t eventType,
       NSString *modelPath = self.localModelPopup.selectedItem.representedObject;
       if (modelPath)
         saveOk &= configSet(@"asr.sherpa-onnx.model", modelPath);
-    } else if ([selectedProvider isEqualToString:@"wetype"]) {
-      NSString *modelPath = self.localModelPopup.selectedItem.representedObject;
-      if (modelPath)
-        saveOk &= configSet(@"asr.wetype.model", modelPath);
     }
   }
 
