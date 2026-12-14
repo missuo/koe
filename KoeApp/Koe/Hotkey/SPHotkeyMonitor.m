@@ -92,6 +92,7 @@ typedef NS_ENUM(NSInteger, SPHotkeyState) {
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *suppressedKeyCodes;
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *suppressedHotkeyKeyCodes;
 @property (nonatomic, strong) dispatch_block_t pendingModifierReleaseBlock;
+@property (nonatomic, copy) BOOL (^bufferedReturnHandler)(void);
 
 - (void)handleFlagsChangedEvent:(CGEventRef)event;
 - (BOOL)handleNSEvent:(NSEvent *)event;
@@ -728,6 +729,11 @@ static CGEventRef hotkeyEventCallback(CGEventTapProxy proxy,
 
 - (void)setSuspended:(BOOL)suspended {
     _suspended = suspended;
+    if (suspended) {
+        // Release any temporary Return capture immediately so Return works in
+        // menus or Settings while monitoring is suspended.
+        [self clearBufferedReturnHandler];
+    }
     if (suspended && [self hasUnconfirmedPreCapture]) {
         [self cancelHoldTimer];
         [self cancelDoubleTapTimer];
@@ -1123,12 +1129,22 @@ static CGEventRef hotkeyEventCallback(CGEventTapProxy proxy,
     }
 }
 
+- (void)clearBufferedReturnHandler {
+    if (self.bufferedReturnHandler) {
+        BOOL (^bufferHandler)(void) = self.bufferedReturnHandler;
+        self.bufferedReturnHandler = nil;
+        if (self.enterKeyHandler == bufferHandler) {
+            self.enterKeyHandler = nil;
+        }
+    }
+}
+
 - (void)cancelPendingModifierRelease {
     if (self.pendingModifierReleaseBlock) {
         dispatch_block_cancel(self.pendingModifierReleaseBlock);
         self.pendingModifierReleaseBlock = nil;
-        if (self.state == SPHotkeyStateRecordingHold) self.enterKeyHandler = nil;
     }
+    [self clearBufferedReturnHandler];
 }
 
 - (void)scheduleModifierRelease {
@@ -1151,11 +1167,14 @@ static CGEventRef hotkeyEventCallback(CGEventTapProxy proxy,
     // correction. Only confirmed holds have a matching hold-end callback.
     __block BOOL bufferedReturn = NO;
     if (self.state == SPHotkeyStateRecordingHold && [self.delegate hotkeyMonitorShouldBufferReturn]) {
-        self.enterKeyHandler = ^BOOL{
+        self.bufferedReturnHandler = ^BOOL{
             bufferedReturn = YES;
             return YES;
         };
-        if (!self.canConsumeHandlerKeyEvents) self.enterKeyHandler = nil;
+        self.enterKeyHandler = self.bufferedReturnHandler;
+        if (!self.canConsumeHandlerKeyEvents) {
+            [self clearBufferedReturnHandler];
+        }
     }
 
     // The debounce timer fires on a global queue and hops back to the main
@@ -1174,12 +1193,16 @@ static CGEventRef hotkeyEventCallback(CGEventTapProxy proxy,
                 return;
             }
             self.pendingModifierReleaseBlock = nil;
+            BOOL (^bufferHandler)(void) = self.bufferedReturnHandler;
             self.triggerDown = NO;
             [self handleTriggerUp];
+            // Clear the temporary buffer if hold-end did not replace it (for
+            // example if the delegate declined or the monitor stopped).
+            [self clearBufferedReturnHandler];
             // Hold-end replaces the temporary handler with the session's
             // real handler, which can now request the final transcript.
             BOOL (^handler)(void) = self.enterKeyHandler;
-            if (bufferedReturn && handler) handler();
+            if (bufferedReturn && handler && handler != bufferHandler) handler();
         });
     });
     self.pendingModifierReleaseBlock = scheduled;

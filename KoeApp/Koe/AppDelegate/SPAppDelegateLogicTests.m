@@ -313,6 +313,67 @@ static void SPInstallCurrentModifierFlagsStub(void) {
     [self waitForExpectations:@[expectation] timeout:1.0];
 }
 
+- (void)testModifierReleaseBufferClearsWhenUnreplacedAndPreservesSessionHandler {
+    SPInstallCurrentModifierFlagsStub();
+
+    // 1) If hold-end does not install a replacement handler, the temporary
+    //    Return buffer must not remain armed.
+    SPHotkeyMonitorTestDelegate *delegate = [SPHotkeyMonitorTestDelegate new];
+    SPHotkeyMonitor *monitor = [[SPReturnTestMonitor alloc] initWithDelegate:delegate];
+    delegate.onHoldEnd = ^{}; // truthy for hotkeyMonitorShouldBufferReturn, leaves enterKeyHandler untouched
+    [monitor setRunning:YES];
+    monitor.triggerMode = SPHotkeyTriggerModeHold;
+    SPStubbedCurrentModifierFlags = 0;
+
+    [monitor setTriggerDown:YES];
+    [monitor handleTriggerDown];
+    [monitor holdTimerFired];
+    [monitor setTriggerDown:NO];
+    [monitor scheduleModifierRelease];
+    XCTAssertNotNil(monitor.enterKeyHandler);
+    if (monitor.enterKeyHandler) XCTAssertTrue(monitor.enterKeyHandler());
+
+    XCTestExpectation *unreplaced = [self expectationWithDescription:@"unreplaced buffer cleared"];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        XCTAssertEqual(delegate.holdEndCount, 1);
+        XCTAssertNil(monitor.enterKeyHandler);
+        [unreplaced fulfill];
+    });
+    [self waitForExpectations:@[unreplaced] timeout:1.0];
+
+    // 2) If a real session handler replaces the buffer before resetToIdle
+    //    (as happens when stopping from the status bar menu), resetToIdle must
+    //    keep the real handler intact; suspending while the buffer is active
+    //    must release the temporary buffer immediately.
+    [monitor setTriggerDown:YES];
+    [monitor handleTriggerDown];
+    [monitor holdTimerFired];
+    [monitor setTriggerDown:NO];
+    [monitor scheduleModifierRelease];
+    XCTAssertNotNil(monitor.enterKeyHandler);
+
+    monitor.suspended = YES;
+    XCTAssertNil(monitor.enterKeyHandler);
+    monitor.suspended = NO;
+
+    [monitor setTriggerDown:YES];
+    [monitor handleTriggerDown];
+    [monitor holdTimerFired];
+    [monitor setTriggerDown:NO];
+    [monitor scheduleModifierRelease];
+    XCTAssertNotNil(monitor.enterKeyHandler);
+
+    __block NSInteger sessionAccepts = 0;
+    monitor.enterKeyHandler = ^BOOL{
+        sessionAccepts += 1;
+        return YES;
+    };
+    [monitor resetToIdle];
+    XCTAssertNotNil(monitor.enterKeyHandler);
+    if (monitor.enterKeyHandler) XCTAssertTrue(monitor.enterKeyHandler());
+    XCTAssertEqual(sessionAccepts, 1);
+}
+
 - (void)testToggleModeDoesNotEnterHoldFlowAfterLongPress {
     SPHotkeyMonitorTestDelegate *delegate = [SPHotkeyMonitorTestDelegate new];
     SPHotkeyMonitor *monitor = [[SPHotkeyMonitor alloc] initWithDelegate:delegate];
