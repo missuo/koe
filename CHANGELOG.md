@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Koe are documented here.
 
+## Unreleased
+
+### Changed
+
+- Press **Return** or **keypad Enter** as soon as you stop dictating to skip LLM correction. Koe waits for recognition to finish and uses the final transcript, including the end of your sentence.
+
 ## 1.0.34 - 2026-12-13
 
 ### Added

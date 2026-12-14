@@ -53,6 +53,7 @@ static BOOL sessionStateAllowsConfigReloadForTest(NSString *state) {
 @property (nonatomic, assign) NSInteger tapEndCount;
 @property (nonatomic, assign) NSInteger triggerBeginCount;
 @property (nonatomic, assign) NSInteger triggerCancelCount;
+@property (nonatomic, copy) dispatch_block_t onHoldEnd;
 @end
 
 @implementation SPHotkeyMonitorTestDelegate
@@ -69,8 +70,13 @@ static BOOL sessionStateAllowsConfigReloadForTest(NSString *state) {
     self.holdStartCount += 1;
 }
 
+- (BOOL)hotkeyMonitorShouldBufferReturn {
+    return self.onHoldEnd != nil;
+}
+
 - (void)hotkeyMonitorDidDetectHoldEnd {
     self.holdEndCount += 1;
+    if (self.onHoldEnd) self.onHoldEnd();
 }
 
 - (void)hotkeyMonitorDidDetectTapStart {
@@ -81,6 +87,16 @@ static BOOL sessionStateAllowsConfigReloadForTest(NSString *state) {
     self.tapEndCount += 1;
 }
 
+@end
+
+// Exercise the real debounce and handler handoff without registering global
+// hotkeys on the machine running the tests.
+@interface SPReturnTestMonitor : SPHotkeyMonitor
+@end
+
+@implementation SPReturnTestMonitor
+- (void)updateCarbonKeyCaptureIfNeeded {}
+- (BOOL)canConsumeHandlerKeyEvents { return YES; }
 @end
 
 @interface SPHotkeyMonitor (Tests)
@@ -209,6 +225,7 @@ static void SPInstallCurrentModifierFlagsStub(void) {
 
     [monitor setTriggerDown:NO];
     [monitor scheduleModifierRelease];
+    XCTAssertNil(monitor.enterKeyHandler);
 
     XCTestExpectation *expectation = [self expectationWithDescription:@"release verification window"];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -224,7 +241,8 @@ static void SPInstallCurrentModifierFlagsStub(void) {
     SPInstallCurrentModifierFlagsStub();
 
     SPHotkeyMonitorTestDelegate *delegate = [SPHotkeyMonitorTestDelegate new];
-    SPHotkeyMonitor *monitor = [[SPHotkeyMonitor alloc] initWithDelegate:delegate];
+    SPHotkeyMonitor *monitor = [[SPReturnTestMonitor alloc] initWithDelegate:delegate];
+    delegate.onHoldEnd = ^{ XCTFail(@"A bounced release must not end dictation"); };
     [monitor setRunning:YES];
     monitor.triggerMode = SPHotkeyTriggerModeHold;
     SPStubbedCurrentModifierFlags = 0;
@@ -235,12 +253,15 @@ static void SPInstallCurrentModifierFlagsStub(void) {
 
     [monitor setTriggerDown:NO];
     [monitor scheduleModifierRelease];
+    XCTAssertNotNil(monitor.enterKeyHandler);
+    if (monitor.enterKeyHandler) XCTAssertTrue(monitor.enterKeyHandler());
 
     XCTestExpectation *expectation = [self expectationWithDescription:@"release debounce window"];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         SPStubbedCurrentModifierFlags = monitor.targetModifierFlag;
         [monitor setTriggerDown:YES];
         [monitor handleTriggerDown];
+        XCTAssertNil(monitor.enterKeyHandler);
     });
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.55 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         XCTAssertEqual(delegate.holdStartCount, 1);
@@ -255,7 +276,14 @@ static void SPInstallCurrentModifierFlagsStub(void) {
     SPInstallCurrentModifierFlagsStub();
 
     SPHotkeyMonitorTestDelegate *delegate = [SPHotkeyMonitorTestDelegate new];
-    SPHotkeyMonitor *monitor = [[SPHotkeyMonitor alloc] initWithDelegate:delegate];
+    SPHotkeyMonitor *monitor = [[SPReturnTestMonitor alloc] initWithDelegate:delegate];
+    __block NSInteger accepts = 0;
+    delegate.onHoldEnd = ^{
+        monitor.enterKeyHandler = ^BOOL{
+            accepts++;
+            return YES;
+        };
+    };
     [monitor setRunning:YES];
     monitor.triggerMode = SPHotkeyTriggerModeHold;
     SPStubbedCurrentModifierFlags = 0;
@@ -263,14 +291,22 @@ static void SPInstallCurrentModifierFlagsStub(void) {
     [monitor setTriggerDown:YES];
     [monitor handleTriggerDown];
     [monitor holdTimerFired];
+    XCTAssertNil(monitor.enterKeyHandler);
 
     [monitor setTriggerDown:NO];
     [monitor scheduleModifierRelease];
+    XCTAssertNotNil(monitor.enterKeyHandler);
+    if (monitor.enterKeyHandler) {
+        XCTAssertTrue(monitor.enterKeyHandler());
+        XCTAssertTrue(monitor.enterKeyHandler());
+    }
+    XCTAssertEqual(accepts, 0);
 
     XCTestExpectation *expectation = [self expectationWithDescription:@"release debounce fires"];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         XCTAssertEqual(delegate.holdStartCount, 1);
         XCTAssertEqual(delegate.holdEndCount, 1);
+        XCTAssertEqual(accepts, 1);
         [expectation fulfill];
     });
 
