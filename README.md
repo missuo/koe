@@ -33,8 +33,8 @@ Koe takes a different approach:
    double-tap to start and single-tap to stop.
 2. Audio streams in real-time to a cloud ASR service (Doubao/豆包 by ByteDance)
 3. A floating status pill shows real-time interim recognition text as you speak
-4. The overlay stays visible through ASR finalization and LLM correction, so you can see both the final transcript and corrected result
-5. The corrected text is automatically pasted into the active input field
+4. To skip LLM correction for one dictation, press **Return** or **keypad Enter** as soon as you release the trigger or tap to stop. Koe waits for the final transcript. You can also press Return or click the overlay during correction.
+5. By default, Koe pastes the result into the active input field. If you skip correction, you get the original transcript.
 6. If overlay templates are enabled, you can optionally click a template or press `1-9` to rewrite the result and copy that variant to the clipboard
 
 ASR provider support:

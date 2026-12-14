@@ -471,6 +471,8 @@ static BOOL SPLabFlag(const char *name) {
 /// tap start paths. Returns NO (after surfacing the error) when the session
 /// could not be started.
 - (BOOL)beginRustSessionWithMode:(SPSessionModeObjC)mode {
+    self.lastAsrText = nil;
+    self.llmCorrectionInProgress = NO;
     if (![self.rustBridge beginSessionWithMode:mode]) {
         [self handleAudioCaptureError:@"Failed to start session"];
         return NO;
@@ -513,8 +515,13 @@ static BOOL SPLabFlag(const char *name) {
     [self startAudioCaptureWithRetryIncludingPreRoll:YES];
 }
 
+- (BOOL)hotkeyMonitorShouldBufferReturn {
+    return sp_core_can_accept_asr_result();
+}
+
 - (void)hotkeyMonitorDidDetectHoldEnd {
     NSLog(@"[Koe] Hold end detected");
+    [self activateRawAsrFallbackInteractionIfPossible];
     [self.cuePlayer playStop];
 
     // Keep recording for 300ms after Fn release to capture trailing speech,
@@ -561,6 +568,7 @@ static BOOL SPLabFlag(const char *name) {
 
 - (void)hotkeyMonitorDidDetectTapEnd {
     NSLog(@"[Koe] Tap end detected");
+    [self activateRawAsrFallbackInteractionIfPossible];
     [self.cuePlayer playStop];
 
     // Keep recording for 300ms after tap-end to capture trailing speech,
@@ -954,8 +962,7 @@ static BOOL SPLabFlag(const char *name) {
     BOOL isCorrecting = [state isEqualToString:@"correcting"];
     if (isCorrecting) {
         self.llmCorrectionInProgress = YES;
-    } else if ([state hasPrefix:@"recording"] ||
-               [state isEqualToString:@"preparing_paste"] ||
+    } else if ([state isEqualToString:@"preparing_paste"] ||
                [state isEqualToString:@"pasting"] ||
                [state isEqualToString:@"cancelled"] ||
                [state isEqualToString:@"idle"] ||
@@ -973,20 +980,28 @@ static BOOL SPLabFlag(const char *name) {
 
 #pragma mark - Raw ASR Fallback
 
+// Arm at the stop gesture, before tail capture and ASR finalization. Only
+// the overlay click needs a visible final transcript.
 - (void)activateRawAsrFallbackInteractionIfPossible {
-    if (!self.llmCorrectionInProgress || self.lastAsrText.length == 0) return;
-
+    if (!sp_core_can_accept_asr_result()) {
+        [self deactivateRawAsrFallbackInteraction];
+        return;
+    }
+    if (self.llmCorrectionInProgress && self.lastAsrText.length > 0) {
+        [self.overlayPanel setRawAsrFallbackClickEnabled:YES];
+    }
+    if (self.rawAsrFallbackInteractionActive && self.hotkeyMonitor.enterKeyHandler) return;
     self.rawAsrFallbackInteractionActive = YES;
-    [self.overlayPanel setRawAsrFallbackClickEnabled:YES];
 
     // Assign the handler first: installing it arms the capture backend
     // (Carbon hotkeys for modifier-only triggers, the consuming tap
     // otherwise), so canConsumeHandlerKeyEvents is meaningful only after
     // this assignment.
+    uint64_t token = self.rustBridge.currentSessionToken;
     __weak typeof(self) weakSelf = self;
     self.hotkeyMonitor.enterKeyHandler = ^BOOL{
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return NO;
+        if (!strongSelf || strongSelf.rustBridge.currentSessionToken != token) return NO;
         return [strongSelf requestRawAsrFallbackFromUserAction:@"enter"];
     };
     if (!self.hotkeyMonitor.canConsumeHandlerKeyEvents) {
@@ -1001,9 +1016,7 @@ static BOOL SPLabFlag(const char *name) {
 }
 
 - (BOOL)requestRawAsrFallbackFromUserAction:(NSString *)action {
-    if (!self.rawAsrFallbackInteractionActive || self.lastAsrText.length == 0) {
-        return NO;
-    }
+    if (!self.rawAsrFallbackInteractionActive || self.quitting) return NO;
 
     BOOL accepted = [self.rustBridge acceptAsrResult];
     NSLog(@"[Koe] Raw ASR fallback requested via %@ (%@)",
@@ -1023,6 +1036,7 @@ static BOOL SPLabFlag(const char *name) {
 
 - (void)handleAudioCaptureError:(NSString *)reason {
     NSLog(@"[Koe] Audio capture error: %@", reason);
+    [self deactivateRawAsrFallbackInteraction];
     [self.audioCaptureManager cancelPreCapture];
     [self.audioCaptureManager stopCapture];
     self.sessionState = @"error";

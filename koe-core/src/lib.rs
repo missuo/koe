@@ -305,8 +305,8 @@ pub extern "C" fn sp_core_session_begin(context: SPSessionContext) -> i32 {
     // Audio channel for new session
     let (audio_tx, audio_rx) = mpsc::channel::<Vec<u8>>(1024);
     core.audio_tx = Some(audio_tx);
-    let (accept_asr_tx, accept_asr_rx) = watch::channel(false);
-    core.accept_asr_tx = Some(accept_asr_tx);
+    let (accept_asr_tx, accept_asr_rx) = asr_accept_channel(&core.config.llm);
+    core.accept_asr_tx = accept_asr_tx;
 
     let cancelled = core.cancelled.clone();
     let session_arc = core.session.clone();
@@ -422,10 +422,18 @@ pub extern "C" fn sp_core_session_cancel() -> i32 {
     0
 }
 
-/// Request that the current session skip LLM correction and use the raw ASR text.
-///
-/// This is only meaningful after ASR finalization has produced text and while
-/// the LLM correction future is still in progress.
+/// Whether Return can still opt this session out of correction.
+#[no_mangle]
+pub extern "C" fn sp_core_can_accept_asr_result() -> bool {
+    let global = CORE.lock().unwrap();
+    global
+        .as_ref()
+        .and_then(|core| core.accept_asr_tx.as_ref())
+        .is_some_and(|tx| !tx.is_closed() && !*tx.borrow())
+}
+
+/// Skip correction for this session. A request received before ASR finishes
+/// waits for the normal final transcript, including any trailing speech.
 #[no_mangle]
 pub extern "C" fn sp_core_accept_asr_result() -> i32 {
     log::info!("sp_core_accept_asr_result called");
@@ -1020,7 +1028,10 @@ async fn run_session(
 
     let llm_enabled = llm_enabled_for_session(&llm_config);
 
-    let (final_text, llm_applied) = if llm_enabled {
+    let (final_text, llm_applied) = if *accept_asr_rx.borrow() {
+        log::info!("[{session_id}] raw transcript requested before correction");
+        (asr_text.clone(), false)
+    } else if llm_enabled {
         {
             let mut s = session_arc.lock().unwrap();
             if let Some(ref mut session) = *s {
@@ -1098,6 +1109,17 @@ async fn run_session(
         tokio::pin!(correction);
 
         tokio::select! {
+            // Return may have arrived while we were preparing the prompt.
+            // Poll it first so a ready request never starts MLX generation.
+            biased;
+            accepted = wait_for_asr_accept(&mut accept_asr_rx) => {
+                if accepted {
+                    log::info!("[{session_id}] user accepted raw ASR text; aborting LLM correction");
+                } else {
+                    log::debug!("[{session_id}] ASR accept channel closed; falling back to raw ASR text");
+                }
+                (asr_text.clone(), false)
+            }
             result = &mut correction => {
                 match result {
                     Ok(corrected) => {
@@ -1124,14 +1146,6 @@ async fn run_session(
                         (asr_text.clone(), false)
                     }
                 }
-            }
-            accepted = wait_for_asr_accept(&mut accept_asr_rx) => {
-                if accepted {
-                    log::info!("[{session_id}] user accepted raw ASR text; aborting LLM correction");
-                } else {
-                    log::debug!("[{session_id}] ASR accept channel closed; falling back to raw ASR text");
-                }
-                (asr_text.clone(), false)
             }
         }
     } else {
@@ -1236,6 +1250,15 @@ fn format_unexpected_asr_close_error(reason: Option<&str>) -> String {
 fn cleanup_session(session_arc: &Arc<Mutex<Option<Session>>>) {
     let mut s = session_arc.lock().unwrap();
     *s = None;
+}
+
+// Snapshot readiness with the session config. Without a usable LLM there
+// is nothing to skip, so the app must leave Return to the focused app.
+fn asr_accept_channel(
+    cfg: &config::LlmSection,
+) -> (Option<watch::Sender<bool>>, watch::Receiver<bool>) {
+    let (tx, rx) = watch::channel(false);
+    (llm_enabled_for_session(cfg).then_some(tx), rx)
 }
 
 async fn wait_for_asr_accept(rx: &mut watch::Receiver<bool>) -> bool {
@@ -2245,13 +2268,27 @@ mod tests {
         assert!(result.unwrap().contains("connection"));
     }
 
-    #[tokio::test]
-    async fn wait_for_asr_accept_returns_true_after_signal() {
-        let (tx, mut rx) = watch::channel(false);
+    #[test]
+    fn return_is_unavailable_without_correction() {
+        let mut cfg = Config::default().llm;
+        cfg.enabled = false;
+        assert!(asr_accept_channel(&cfg).0.is_none());
 
-        tx.send(true).unwrap();
+        cfg.enabled = true;
+        cfg.profiles.clear();
+        assert!(asr_accept_channel(&cfg).0.is_none());
+    }
+
+    #[tokio::test]
+    async fn early_return_is_remembered_for_one_session_only() {
+        let mut cfg = Config::default().llm;
+        cfg.enabled = true;
+        let (tx, mut rx) = asr_accept_channel(&cfg);
+        tx.unwrap().send(true).unwrap();
 
         assert!(wait_for_asr_accept(&mut rx).await);
+        let (_, next_rx) = asr_accept_channel(&cfg);
+        assert!(!*next_rx.borrow());
     }
 
     #[tokio::test]

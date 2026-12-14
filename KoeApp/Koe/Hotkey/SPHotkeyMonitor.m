@@ -92,6 +92,7 @@ typedef NS_ENUM(NSInteger, SPHotkeyState) {
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *suppressedKeyCodes;
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *suppressedHotkeyKeyCodes;
 @property (nonatomic, strong) dispatch_block_t pendingModifierReleaseBlock;
+@property (nonatomic, copy) BOOL (^bufferedReturnHandler)(void);
 
 - (void)handleFlagsChangedEvent:(CGEventRef)event;
 - (BOOL)handleNSEvent:(NSEvent *)event;
@@ -276,10 +277,11 @@ static CGEventRef hotkeyEventCallback(CGEventTapProxy proxy,
             return monitor.canConsumeGlobalKeyEvents ? NULL : event;
         }
 
-        // Forward Return/Enter to accept the raw ASR result mid-correction.
+        // Match the unmodified Return/Enter registered by the Carbon path.
         // When handled, suppress both keyDown and keyUp so the newline does
         // not leak into the user's target app.
-        if (type == kCGEventKeyDown && [monitor handleEnterKeyWithKeyCode:keyCode]) {
+        if (type == kCGEventKeyDown && !(flags & SPHotkeyRelevantModifierMask) &&
+            [monitor handleEnterKeyWithKeyCode:keyCode]) {
             return monitor.canConsumeGlobalKeyEvents ? NULL : event;
         }
 
@@ -727,6 +729,11 @@ static CGEventRef hotkeyEventCallback(CGEventTapProxy proxy,
 
 - (void)setSuspended:(BOOL)suspended {
     _suspended = suspended;
+    if (suspended) {
+        // Release any temporary Return capture immediately so Return works in
+        // menus or Settings while monitoring is suspended.
+        [self clearBufferedReturnHandler];
+    }
     if (suspended && [self hasUnconfirmedPreCapture]) {
         [self cancelHoldTimer];
         [self cancelDoubleTapTimer];
@@ -877,11 +884,11 @@ static CGEventRef hotkeyEventCallback(CGEventTapProxy proxy,
     if (!isReturnKeyCode(keyCode)) return NO;
     // See handleNumberKeyWithKeyCode: Carbon owns the key while active.
     if (self.carbonCaptureActive) return NO;
-    if (!self.enterKeyHandler) return NO;
+    BOOL (^handler)(void) = self.enterKeyHandler;
+    if (!handler) return NO;
 
     // Same main-thread contract and timeout rationale as
     // handleNumberKeyWithKeyCode above.
-    BOOL (^handler)(void) = self.enterKeyHandler;
     __block BOOL handled = NO;
     if ([NSThread isMainThread]) {
         handled = handler();
@@ -1122,11 +1129,22 @@ static CGEventRef hotkeyEventCallback(CGEventTapProxy proxy,
     }
 }
 
+- (void)clearBufferedReturnHandler {
+    if (self.bufferedReturnHandler) {
+        BOOL (^bufferHandler)(void) = self.bufferedReturnHandler;
+        self.bufferedReturnHandler = nil;
+        if (self.enterKeyHandler == bufferHandler) {
+            self.enterKeyHandler = nil;
+        }
+    }
+}
+
 - (void)cancelPendingModifierRelease {
     if (self.pendingModifierReleaseBlock) {
         dispatch_block_cancel(self.pendingModifierReleaseBlock);
         self.pendingModifierReleaseBlock = nil;
     }
+    [self clearBufferedReturnHandler];
 }
 
 - (void)scheduleModifierRelease {
@@ -1144,6 +1162,21 @@ static CGEventRef hotkeyEventCallback(CGEventTapProxy proxy,
         return;
     }
 
+    // The user can press Return before the 350 ms release check finishes.
+    // Buffer it locally so a false release cannot opt the session out of
+    // correction. Only confirmed holds have a matching hold-end callback.
+    __block BOOL bufferedReturn = NO;
+    if (self.state == SPHotkeyStateRecordingHold && [self.delegate hotkeyMonitorShouldBufferReturn]) {
+        self.bufferedReturnHandler = ^BOOL{
+            bufferedReturn = YES;
+            return YES;
+        };
+        self.enterKeyHandler = self.bufferedReturnHandler;
+        if (!self.canConsumeHandlerKeyEvents) {
+            [self clearBufferedReturnHandler];
+        }
+    }
+
     // The debounce timer fires on a global queue and hops back to the main
     // thread in common modes. dispatch_after onto the main queue would not
     // fire while a modal loop runs (Sparkle update prompt, NSAlert) — the
@@ -1154,13 +1187,22 @@ static CGEventRef hotkeyEventCallback(CGEventTapProxy proxy,
         SPPerformOnMainRunLoop(^{
             // Superseded or cancelled while we hopped threads.
             if (self.pendingModifierReleaseBlock != scheduled) return;
-            self.pendingModifierReleaseBlock = nil;
             if (([self currentModifierFlags] & self.targetModifierFlag) != 0) {
+                [self cancelPendingModifierRelease];
                 self.triggerDown = YES;
                 return;
             }
+            self.pendingModifierReleaseBlock = nil;
+            BOOL (^bufferHandler)(void) = self.bufferedReturnHandler;
             self.triggerDown = NO;
             [self handleTriggerUp];
+            // Clear the temporary buffer if hold-end did not replace it (for
+            // example if the delegate declined or the monitor stopped).
+            [self clearBufferedReturnHandler];
+            // Hold-end replaces the temporary handler with the session's
+            // real handler, which can now request the final transcript.
+            BOOL (^handler)(void) = self.enterKeyHandler;
+            if (bufferedReturn && handler && handler != bufferHandler) handler();
         });
     });
     self.pendingModifierReleaseBlock = scheduled;
