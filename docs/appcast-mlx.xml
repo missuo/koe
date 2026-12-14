@@ -5,6 +5,24 @@
     <description>Updates for the app with on-device MLX model support (Apple Silicon).</description>
     <language>en</language>
     <item>
+      <title>Version 1.0.35</title>
+      <link>https://github.com/missuo/koe/releases/tag/v1.0.35</link>
+      <description><![CDATA[
+<h3>Changed</h3>
+<ul>
+<li>Press <strong>Return</strong> or <strong>keypad Enter</strong> as soon as you stop dictating to skip LLM correction. Koe waits for recognition to finish and uses the final transcript, including the end of your sentence.</li>
+</ul>
+      ]]></description>
+      <sparkle:version>36</sparkle:version>
+      <sparkle:shortVersionString>1.0.35</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <pubDate>Mon, 14 Dec 2026 08:14:06 GMT</pubDate>
+      <enclosure url="https://github.com/missuo/koe/releases/download/v1.0.35/Koe-MLX-macOS-arm64.zip"
+        sparkle:edSignature="TRzY1xd/SczNG00hjItSflXcgbqMJfTINkXZdr2HjG8jbLAzeGPlUCVyfug6iZGjxBQ6cK4Shwm4ktod+1bDBw=="
+        length="32744836"
+        type="application/octet-stream" />
+    </item>
+    <item>
       <title>Version 1.0.34</title>
       <link>https://github.com/missuo/koe/releases/tag/v1.0.34</link>
       <description><![CDATA[
