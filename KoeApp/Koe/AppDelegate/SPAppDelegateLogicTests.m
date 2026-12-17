@@ -2,6 +2,7 @@
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #import "SPHotkeyMonitor.h"
+#import "../Audio/SPMicrophoneSignal.h"
 
 @interface SPAppDelegateSessionStateTestProxy : NSObject
 @property (nonatomic, copy) NSString *sessionState;
@@ -509,6 +510,83 @@ static void SPInstallCurrentModifierFlagsStub(void) {
     XCTAssertEqual(delegate.triggerBeginCount, 1);
     XCTAssertEqual(delegate.triggerCancelCount, 1);
     XCTAssertEqual(delegate.tapStartCount, 0);
+}
+
+@end
+
+@interface SPMicrophoneSignalTests : XCTestCase
+@end
+
+@implementation SPMicrophoneSignalTests
+
+- (void)testBluetoothColdStartWaitsThroughSilentCallbacks {
+    int16_t pcm[800] = {0};
+    SPMicrophoneSignal signal = {0};
+    for (int i = 0; i < 32; ++i) {
+        signal = SPMeasureInput(signal, pcm, 800);
+        XCTAssertEqual(SPMicStageForInput(signal, kAudioDeviceTransportTypeBluetooth,
+                                          480 + i * 50), SPMicPreparing);
+    }
+    XCTAssertEqual(signal.level, 0);
+    XCTAssertEqual(SPMicStageForInput(signal, kAudioDeviceTransportTypeBluetooth, 2500),
+                   SPMicNoSignal);
+    // Quiet background, without waiting for a word to cross a speech threshold.
+    for (int i = 0; i < 800; ++i) pcm[i] = i % 2 ? 3 : -3;
+    signal = SPMeasureInput(signal, pcm, 800);
+    XCTAssertFalse(signal.hasSignal);
+    signal = SPMeasureInput(signal, pcm, 800);
+    XCTAssertEqual(SPMicStageForInput(signal, kAudioDeviceTransportTypeBluetooth, 2700),
+                   SPMicListening);
+}
+
+- (void)testWarmedBluetoothInputCanBeReadyBeforeHoldDecision {
+    int16_t pcm[800];
+    for (int i = 0; i < 800; ++i) pcm[i] = i % 2 ? 120 : -120;
+    SPMicrophoneSignal signal = SPMeasureInput((SPMicrophoneSignal){0}, pcm, 800);
+    signal = SPMeasureInput(signal, pcm, 800);
+    XCTAssertEqual(SPMicStageForInput(signal, kAudioDeviceTransportTypeBluetoothLE, 175),
+                   SPMicListening);
+    XCTAssertEqual(SPMicStageForInput((SPMicrophoneSignal){0},
+                                      kAudioDeviceTransportTypeBluetoothLE, 175), SPMicPreparing);
+}
+
+- (void)testClicksDitherAndConstantBuffersDoNotArmHeadset {
+    int16_t pcm[800] = {0};
+    SPMicrophoneSignal signal = {0};
+    pcm[350] = INT16_MAX;
+    for (int i = 0; i < 3; ++i) signal = SPMeasureInput(signal, pcm, 800);
+    XCTAssertFalse(signal.hasSignal);
+    for (int i = 0; i < 800; ++i) pcm[i] = i % 2 ? 1 : -1;
+    for (int i = 0; i < 3; ++i) signal = SPMeasureInput(signal, pcm, 800);
+    XCTAssertFalse(signal.hasSignal);
+    for (int i = 0; i < 800; ++i) pcm[i] = 15;
+    for (int i = 0; i < 3; ++i) signal = SPMeasureInput(signal, pcm, 800);
+    XCTAssertFalse(signal.hasSignal);
+}
+
+- (void)testSignalMustBeConsecutiveAndSurvivesPauses {
+    int16_t pcm[800], silence[800] = {0};
+    for (int i = 0; i < 800; ++i) pcm[i] = i % 2 ? INT16_MAX : INT16_MIN;
+    SPMicrophoneSignal signal = SPMeasureInput((SPMicrophoneSignal){0}, pcm, 800);
+    signal = SPMeasureInput(signal, silence, 800);
+    signal = SPMeasureInput(signal, pcm, 800);
+    XCTAssertFalse(signal.hasSignal);
+    signal = SPMeasureInput(signal, pcm, 800);
+    XCTAssertEqual(signal.level, 1);
+    for (int i = 0; i < 20; ++i) signal = SPMeasureInput(signal, silence, 800);
+    XCTAssertLessThan(signal.level, 0.001f);
+    XCTAssertEqual(SPMicStageForInput(signal, kAudioDeviceTransportTypeBluetooth, 5000),
+                   SPMicListening);
+}
+
+- (void)testLocalInputsNeedOneRealBufferButNoSound {
+    int16_t silence[800] = {0};
+    SPMicrophoneSignal signal = SPMeasureInput((SPMicrophoneSignal){0}, NULL, 0);
+    XCTAssertEqual(SPMicStageForInput(signal, kAudioDeviceTransportTypeBuiltIn, 0), SPMicPreparing);
+    signal = SPMeasureInput(signal, silence, 800);
+    XCTAssertEqual(SPMicStageForInput(signal, kAudioDeviceTransportTypeBuiltIn, 55), SPMicListening);
+    XCTAssertEqual(SPMicStageForInput(signal, kAudioDeviceTransportTypeUSB, 55), SPMicListening);
+    XCTAssertEqual(SPMicStageForInput(signal, kAudioDeviceTransportTypeUnknown, 55), SPMicPreparing);
 }
 
 @end

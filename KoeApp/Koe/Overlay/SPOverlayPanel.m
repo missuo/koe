@@ -19,7 +19,7 @@ static const CGFloat kMaxWidth         = 600.0;
 static const NSTimeInterval kTextScrollDuration = 0.18;
 
 // Waveform bars
-static const NSInteger kBarCount   = 5;
+enum { kBarCount = 5 };
 static const CGFloat   kBarWidth   = 3.0;
 static const CGFloat   kBarSpacing = 2.0;
 static const CGFloat   kBarMinH    = 3.0;
@@ -553,7 +553,11 @@ typedef NS_ENUM(NSInteger, SPOverlayMode) {
 
 // ── Content view ─────────────────────────────────────────
 
-@interface SPOverlayContentView : NSView
+@interface SPOverlayContentView : NSView {
+    float _recentLevels[kBarCount];
+}
+- (void)pushMicrophoneLevel:(float)level;
+- (void)resetMicrophoneLevels;
 @property (nonatomic, copy)   NSString      *statusText;
 @property (nonatomic, copy)   NSString      *interimText;
 @property (nonatomic, strong) NSColor       *accentColor;
@@ -836,14 +840,23 @@ typedef NS_ENUM(NSInteger, SPOverlayMode) {
 
 #pragma mark - Waveform (recording)
 
+- (void)pushMicrophoneLevel:(float)level {
+    memmove(_recentLevels, _recentLevels + 1, (kBarCount - 1) * sizeof(float));
+    _recentLevels[kBarCount - 1] = level;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)resetMicrophoneLevels {
+    memset(_recentLevels, 0, sizeof(_recentLevels));
+}
+
 - (void)drawWaveformAtX:(CGFloat)centerX centerY:(CGFloat)centerY {
     NSColor *color = self.accentColor ?: [NSColor whiteColor];
-    CGFloat totalW = kBarCount * kBarWidth + (kBarCount - 1) * kBarSpacing;
+    CGFloat totalW = (CGFloat)kBarCount * kBarWidth + (kBarCount - 1) * kBarSpacing;
     CGFloat startX = centerX - totalW / 2.0;
 
     for (NSInteger i = 0; i < kBarCount; i++) {
-        double phase = (double)(self.tick) * 0.12 + (double)i * 1.1;
-        CGFloat t = (CGFloat)(0.5 + 0.5 * sin(phase));
+        CGFloat t = _recentLevels[i];
         CGFloat h = kBarMinH + t * (kBarMaxH - kBarMinH);
         CGFloat alpha = 0.55 + 0.45 * t;
 
@@ -1135,7 +1148,7 @@ static void SPOrderFrontOnActiveSpace(NSWindow *window) {
 
 - (void)playRecordingRippleIfNeeded {
     if (SPOverlayShouldReduceMotion()) return;
-    if (![self.currentState hasPrefix:@"recording"]) return;
+    if (self.contentView.mode != SPOverlayModeWaveform) return;
     if (!self.contentView.layer) return;
 
     [self clearRecordingRippleIfNeeded];
@@ -1424,11 +1437,13 @@ static void SPOrderFrontOnActiveSpace(NSWindow *window) {
     self.mainPanelHovered = NO;
     self.templateBarHovered = NO;
 
+    BOOL continuingCapture = [self.currentState isEqualToString:@"recording_preparing"] ||
+                             [self.currentState isEqualToString:@"recording_no_signal"];
     self.currentState = state;
     [self stopAnimation];
 
-    // Only clear display text when starting a new recording session
-    if ([state hasPrefix:@"recording"]) {
+    // Preserve any live transcript across the transition to listening.
+    if ([state hasPrefix:@"recording"] && !continuingCapture) {
         self.contentView.interimText = nil;
     }
 
@@ -1446,9 +1461,18 @@ static void SPOrderFrontOnActiveSpace(NSWindow *window) {
     if ([state hasPrefix:@"recording"]) {
         self.sessionMaxWidth = 0;
         self.sessionMaxHeight = 0;
-        text   = KoeLocalizedString(@"overlay.status.listening");
-        accent = [NSColor colorWithRed:1.0 green:0.32 blue:0.32 alpha:1.0];
-        mode   = SPOverlayModeWaveform;
+        [self.contentView resetMicrophoneLevels];
+        if ([state isEqualToString:@"recording_preparing"] ||
+            [state isEqualToString:@"recording_no_signal"]) {
+            text = KoeLocalizedString([state isEqualToString:@"recording_preparing"]
+                                     ? @"mic.preparing" : @"mic.noSignal");
+            accent = [NSColor colorWithRed:1.0 green:0.78 blue:0.28 alpha:1.0];
+            mode = SPOverlayModeProcessing;
+        } else {
+            text   = KoeLocalizedString(@"overlay.status.listening");
+            accent = [NSColor colorWithRed:1.0 green:0.32 blue:0.32 alpha:1.0];
+            mode   = SPOverlayModeWaveform;
+        }
     } else if ([state hasPrefix:@"connecting_asr"]) {
         text   = KoeLocalizedString(@"overlay.status.connecting");
         accent = [NSColor colorWithRed:1.0 green:0.78 blue:0.28 alpha:1.0];
@@ -1482,7 +1506,13 @@ static void SPOrderFrontOnActiveSpace(NSWindow *window) {
     [self resizeAndCenterAnimated:NO];
     [self.contentView setNeedsDisplay:YES];
     [self show];
-    [self startAnimation];
+    if (mode != SPOverlayModeWaveform) [self startAnimation];
+}
+
+- (void)updateMicrophoneLevel:(float)level {
+    if (self.contentView.mode == SPOverlayModeWaveform) {
+        [self.contentView pushMicrophoneLevel:level];
+    }
 }
 
 - (void)updateInterimText:(NSString *)text {

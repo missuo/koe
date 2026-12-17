@@ -217,6 +217,8 @@
 "overlay.defaults" = "默认值";
 "overlay.lineCount" = "%ld 行";
 "overlay.description" = "调整底部的实时字幕浮层。可选择系统字体、调整文字大小、设置距底部距离，并决定长文本是限制在几行内还是完全展开。每次修改都会直接在真实的桌面位置预览。";
+"mic.preparing" = "正在准备麦克风…";
+"mic.noSignal" = "还没有声音，请试说…";
 "overlay.status.listening" = "正在听…";
 "overlay.status.connecting" = "正在连接…";
 "overlay.status.recognizing" = "正在识别…";

@@ -38,6 +38,9 @@ static const NSTimeInterval kAudioLifecycleTimeoutSec = 3.0;
 @property (nonatomic, assign) NSUInteger previousActivationSequence;
 @property (nonatomic, assign) BOOL waitingForFirstCallback;
 @property (nonatomic, assign) BOOL waitingForFirstFrame;
+@property (nonatomic, assign) SPMicrophoneSignal inputSignal; // guarded by accumBuffer
+@property (nonatomic, assign) UInt32 inputTransport;
+@property (nonatomic, assign) AudioDeviceID boundInputDeviceID;
 
 // All AudioQueue create/start/stop/dispose calls run on this serial queue.
 // lifecycleOperationInFlight remains true after a timeout until the underlying
@@ -91,6 +94,30 @@ static AudioObjectID koeDefaultOutputDevice(void) {
         return kAudioObjectUnknown;
     }
     return device;
+}
+
+// Resolve the current default on each activation, not when the inactive
+// queue was created. A renamed or newly switched headset has the same policy.
+static UInt32 inputTransportForDevice(AudioDeviceID device) {
+    AudioObjectPropertyAddress addr = {
+        kAudioHardwarePropertyDefaultInputDevice,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    if (device == kAudioObjectUnknown) {
+        UInt32 size = sizeof(device);
+        if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, NULL,
+                                       &size, &device) != noErr) {
+            return kAudioDeviceTransportTypeUnknown;
+        }
+    }
+    addr.mSelector = kAudioDevicePropertyTransportType;
+    UInt32 transport = kAudioDeviceTransportTypeUnknown;
+    UInt32 size = sizeof(transport);
+    if (AudioObjectGetPropertyData(device, &addr, 0, NULL, &size, &transport) != noErr) {
+        return kAudioDeviceTransportTypeUnknown;
+    }
+    return transport;
 }
 
 static BOOL koeReadOutputVolume(AudioObjectID device, Float32 *outValue) {
@@ -187,6 +214,14 @@ static void queueInputCallback(void *userData,
 
     const NSUInteger frameByteLen = kFrameSamples * sizeof(int16_t);
     @synchronized (manager.accumBuffer) {
+        if (manager.isPreCapturing || manager.isCapturing) {
+            SPMicrophoneSignal before = manager.inputSignal;
+            SPMicrophoneSignal after = SPMeasureInput(before, pcm, frameCount);
+            manager.inputSignal = after;
+            if (!before.hasSignal && after.hasSignal) {
+                [manager logActivationMilestone:@"sustained input signal"];
+            }
+        }
         if (manager.waitingForFirstCallback) {
             manager.waitingForFirstCallback = NO;
             double elapsedMs = elapsedMillisecondsSince(manager.activationStartedHostTime);
@@ -328,6 +363,7 @@ static void queueInputCallback(void *userData,
     uint64_t prepareStartedAt = mach_continuous_time();
     AudioDeviceID pendingDeviceID = self.pendingDeviceID;
     __block AudioQueueRef preparedQueue = NULL;
+    __block AudioDeviceID boundDevice = kAudioObjectUnknown;
 
     AudioStreamBasicDescription format = {
         .mSampleRate       = kTargetSampleRate,
@@ -368,7 +404,9 @@ static void queueInputCallback(void *userData,
                 OSStatus setStatus = AudioQueueSetProperty(
                     queue, kAudioQueueProperty_CurrentDevice,
                     &uid, sizeof(CFStringRef));
-                if (setStatus != noErr) {
+                if (setStatus == noErr) {
+                    boundDevice = pendingDeviceID;
+                } else {
                     NSLog(@"[Koe] Failed to set input device (ID %u): %d — using system default",
                           (unsigned)pendingDeviceID, (int)setStatus);
                 }
@@ -413,6 +451,7 @@ static void queueInputCallback(void *userData,
     @synchronized (self.lifecycleLock) {
         self.audioQueue = preparedQueue;
         self.preparedDeviceID = pendingDeviceID;
+        self.boundInputDeviceID = boundDevice;
     }
     NSLog(@"[Koe] Audio queue prepared in %.1fms (hardware inactive)",
           elapsedMillisecondsSince(prepareStartedAt));
@@ -431,9 +470,14 @@ static void queueInputCallback(void *userData,
 
     uint64_t startCalledAt = mach_continuous_time();
     __block OSStatus status = noErr;
+    AudioDeviceID device = self.boundInputDeviceID;
+    __block UInt32 transport = kAudioDeviceTransportTypeUnknown;
+    __block double startDurationMs = 0;
     BOOL started = [self runLifecycleOperationNamed:@"queue start"
                                           operation:^BOOL{
         status = AudioQueueStart(queue, NULL);
+        startDurationMs = elapsedMillisecondsSince(startCalledAt);
+        if (status == noErr) transport = inputTransportForDevice(device);
         return status == noErr;
     } lateCleanup:^{
         // The caller has already abandoned this generation. A queue that
@@ -455,15 +499,18 @@ static void queueInputCallback(void *userData,
         [self disposeQueue];
         return NO;
     }
+    self.inputTransport = transport;
     self.isAudioQueueRunning = YES;
-    NSLog(@"[Koe] AudioQueueStart returned in %.1fms",
-          elapsedMillisecondsSince(startCalledAt));
+    NSLog(@"[Koe] AudioQueueStart returned in %.1fms", startDurationMs);
+    NSLog(@"[Koe] Audio activation #%lu: transport=0x%08x, verify signal=%d",
+          (unsigned long)self.activationSequence, (unsigned)transport, SPInputNeedsSignal(transport));
     return YES;
 }
 
 - (BOOL)beginPreCapture {
     @synchronized (self.accumBuffer) {
         self.isPreCapturing = YES;
+        self.inputSignal = (SPMicrophoneSignal){0};
         self.previousActivationStartedHostTime = self.activationStartedHostTime;
         self.previousActivationSequence = self.activationSequence;
         self.activationStartedHostTime = mach_continuous_time();
@@ -552,6 +599,15 @@ static void queueInputCallback(void *userData,
     return YES;
 }
 
+- (SPMicStage)microphoneStageWithLevel:(float *)level {
+    @synchronized (self.accumBuffer) {
+        SPMicrophoneSignal signal = self.inputSignal;
+        *level = signal.level;
+        return SPMicStageForInput(signal, self.inputTransport,
+                                  elapsedMillisecondsSince(self.activationStartedHostTime));
+    }
+}
+
 - (void)stopCapture {
     if (!self.isCapturing) {
         // Still restore in case mute was left on after a partial failure.
@@ -600,6 +656,7 @@ static void queueInputCallback(void *userData,
         self.isCapturing = NO;
         self.isPreCapturing = NO;
         self.isAudioQueueRunning = NO;
+        self.inputSignal = (SPMicrophoneSignal){0};
         self.audioCallback = nil;
         [self.accumBuffer setLength:0];
         [self.preRollBuffer setLength:0];

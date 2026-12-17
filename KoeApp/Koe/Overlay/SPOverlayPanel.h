@@ -21,6 +21,9 @@
 /// Update displayed state.
 - (void)updateState:(NSString *)state;
 
+/// Normalized RMS level, sampled once per capture buffer.
+- (void)updateMicrophoneLevel:(float)level;
+
 /// Update interim ASR text shown during recording.
 - (void)updateInterimText:(NSString *)text;
 

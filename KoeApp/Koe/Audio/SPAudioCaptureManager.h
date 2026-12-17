@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <CoreAudio/CoreAudio.h>
+#import "SPMicrophoneSignal.h"
 
 /// Callback invoked for each captured audio frame.
 /// buffer: pointer to PCM Int16 LE data
@@ -34,6 +35,9 @@ typedef void (^SPAudioFrameCallback)(const void *buffer, uint32_t length, uint64
 /// Audio format: 16kHz, mono, PCM Int16 LE, ~200ms per frame.
 - (BOOL)startCaptureWithAudioCallback:(SPAudioFrameCallback)callback
                        includePreRoll:(BOOL)includePreRoll;
+
+/// Read a consistent meter snapshot on the main thread. Does not consume audio.
+- (SPMicStage)microphoneStageWithLevel:(float *)level;
 
 /// Stop a confirmed capture and prepare a fresh inactive queue for next time.
 /// Also restores system output if this manager muted it.
