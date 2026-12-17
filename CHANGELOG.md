@@ -2,7 +2,7 @@
 
 All notable user-facing changes to Koe are documented here.
 
-## Unreleased
+## 1.0.36 - 2026-12-17
 
 ### Fixed
 
