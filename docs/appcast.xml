@@ -5,6 +5,24 @@
     <description>Updates for the standard app (Apple Silicon).</description>
     <language>en</language>
     <item>
+      <title>Version 1.0.36</title>
+      <link>https://github.com/missuo/koe/releases/tag/v1.0.36</link>
+      <description><![CDATA[
+<h3>Fixed</h3>
+<ul>
+<li>When you use a Bluetooth microphone, Koe now waits for an input signal before showing “Listening” or playing the start sound. The waveform follows the microphone level.</li>
+</ul>
+      ]]></description>
+      <sparkle:version>37</sparkle:version>
+      <sparkle:shortVersionString>1.0.36</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <pubDate>Thu, 17 Dec 2026 17:33:18 GMT</pubDate>
+      <enclosure url="https://github.com/missuo/koe/releases/download/v1.0.36/Koe-macOS-arm64.zip"
+        sparkle:edSignature="uHOblxCXG5mOcESB7BZ+3DvW9v9/ZqoqvNAoX9H/d4U+sXbldtm3RsCjJRkjL6eCZkdUQ+9Hrczt4M2VrwuuCw=="
+        length="11947974"
+        type="application/octet-stream" />
+    </item>
+    <item>
       <title>Version 1.0.35</title>
       <link>https://github.com/missuo/koe/releases/tag/v1.0.35</link>
       <description><![CDATA[
