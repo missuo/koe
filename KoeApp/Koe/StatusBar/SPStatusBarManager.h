@@ -24,6 +24,9 @@ NS_ASSUME_NONNULL_BEGIN
                permissionManager:(SPPermissionManager *)permissionManager
               audioDeviceManager:(SPAudioDeviceManager *)audioDeviceManager;
 
+/// Normalized RMS level used by the recording icon.
+@property (nonatomic, assign) float microphoneLevel;
+
 /// Update the status bar icon and status text.
 /// state: "idle", "recording_hold", "recording_toggle", "connecting_asr",
 ///        "finalizing_asr", "correcting", "preparing_paste", "pasting", "error", "completed"

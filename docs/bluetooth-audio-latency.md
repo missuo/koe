@@ -238,3 +238,30 @@ API was found in the Apple documentation or SDK headers reviewed for this note.
 - A rejected trigger and normal session end both turn the privacy indicator off.
 - Metrics distinguish hardware startup, first callback, 200 ms frame batching,
   ASR connection, and first recognition result.
+
+## Checking the listening indicator on macOS
+
+Core Audio can deliver silent buffers while a Bluetooth headset starts up.
+Koe shows “Starting microphone…” until it detects a signal in two consecutive
+buffers (about 100 ms). It then shows “Listening” and plays the start sound
+if enabled. This check applies to Bluetooth, Bluetooth LE and inputs whose
+transport is unknown. Other inputs need only one nonempty buffer.
+
+Background noise can trigger the indicator. A muted microphone or noise
+suppression can keep it waiting. After 2.5 seconds, Koe suggests speaking.
+The check only affects feedback. It leaves audio delivery and pre-roll unchanged.
+
+1. Select a Bluetooth microphone, let it sit idle for 10 seconds, then hold
+   the trigger key. Say a short phrase as soon as “Listening” appears. Check
+   the first word in the raw transcript and repeat immediately after release.
+2. Repeat with the same microphone set as the system default, then try the
+   built-in microphone. Check both hold and toggle modes.
+3. Stop during startup and check that no start sound plays afterward. Start
+   again and verify that the waveform follows your voice.
+
+To compare the first callback, sustained input signal and listening indicator
+for each activation, run
+
+```sh
+/usr/bin/log show --last 10m --style compact --predicate 'process == "Koe" AND eventMessage BEGINSWITH "[Koe] Audio activation #"'
+```

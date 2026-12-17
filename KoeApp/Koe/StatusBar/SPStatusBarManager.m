@@ -666,9 +666,9 @@ static NSString *displayNameForHotkeyValue(NSString *value) {
     self.statusItem.button.image = icon;
 }
 
-/// Recording: animated waveform bars with varying heights — voice activity
-- (void)applyRecordingIconWithFrame:(NSInteger)frame {
-    // 5 bars, heights shift each frame to create a wave animation
+/// Mirror the input level, including the flat baseline in silence.
+- (void)applyRecordingIcon {
+    CGFloat level = self.microphoneLevel;
     NSImage *icon = [self templateImageWithDrawing:^(NSSize size) {
         CGFloat barWidth = 2.0;
         CGFloat spacing = 2.5;
@@ -681,9 +681,8 @@ static NSString *displayNameForHotkeyValue(NSString *value) {
 
         [[NSColor blackColor] setFill];
         for (NSInteger i = 0; i < barCount; i++) {
-            // Sine wave pattern that shifts with frame
-            double phase = (double)(i + frame) * 0.8;
-            CGFloat h = 4.0 + 9.0 * fabs(sin(phase));
+            CGFloat scale = 1.0 - 0.3 * fabs((double)i - 2.0);
+            CGFloat h = 4.0 + 9.0 * level * scale;
             CGFloat x = startX + i * (barWidth + spacing);
             CGFloat y = centerY - h / 2.0;
             NSBezierPath *bar = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x, y, barWidth, h)
@@ -779,6 +778,12 @@ static NSString *displayNameForHotkeyValue(NSString *value) {
         self.statusMenuItem.title = [NSString stringWithFormat:KoeLocalizedString(@"statusBar.status.ready"), ver, bld];
         [self applyIdleIcon];
 
+    } else if ([state isEqualToString:@"recording_preparing"] ||
+               [state isEqualToString:@"recording_no_signal"]) {
+        self.statusMenuItem.title = KoeLocalizedString([state isEqualToString:@"recording_preparing"]
+                                                       ? @"mic.preparing" : @"mic.noSignal");
+        [self startProcessingAnimation];
+
     } else if ([state hasPrefix:@"recording"]) {
         self.statusMenuItem.title = KoeLocalizedString(@"statusBar.status.listening");
         [self startRecordingAnimation];
@@ -824,13 +829,12 @@ static NSString *displayNameForHotkeyValue(NSString *value) {
 #pragma mark - Animations
 
 - (void)startRecordingAnimation {
-    self.animationFrame = 0;
-    [self applyRecordingIconWithFrame:0];
+    self.microphoneLevel = 0;
+    [self applyRecordingIcon];
     self.animationTimer = [NSTimer scheduledTimerWithTimeInterval:0.15
                                                          repeats:YES
                                                            block:^(NSTimer *timer) {
-        self.animationFrame++;
-        [self applyRecordingIconWithFrame:self.animationFrame];
+        [self applyRecordingIcon];
     }];
 }
 

@@ -217,6 +217,8 @@
 "overlay.defaults" = "Defaults";
 "overlay.lineCount" = "%ld lines";
 "overlay.description" = "Adjust the bottom live transcript overlay. Choose a system font, tune text size, set the bottom distance, and decide whether long live text stays capped to a few lines or expands fully. Every change is previewed directly in the real desktop overlay position.";
+"mic.preparing" = "Starting microphone…";
+"mic.noSignal" = "No input yet. Try speaking…";
 "overlay.status.listening" = "Listening…";
 "overlay.status.connecting" = "Connecting…";
 "overlay.status.recognizing" = "Recognizing…";

@@ -43,6 +43,7 @@
 @property (nonatomic, assign) BOOL llmCorrectionInProgress;
 @property (nonatomic, assign) BOOL rawAsrFallbackInteractionActive;
 @property (nonatomic, assign) BOOL sessionWantsAudioCapture;
+@property (nonatomic, copy) NSString *microphoneDisplayState;
 @property (nonatomic, assign) BOOL audioPreparationEnabled;
 @property (nonatomic, assign) BOOL preCaptureInterruptedPendingSessionEnd;
 @property (nonatomic, assign) BOOL loggedFirstRecognitionForActivation;
@@ -488,6 +489,55 @@ static BOOL SPLabFlag(const char *name) {
     return YES;
 }
 
+// A Rust session can accept buffered audio before the headset has supplied
+// a single sample. Only the local microphone meter owns the listening cue.
+- (void)refreshMicrophoneForToken:(uint64_t)token activation:(NSUInteger)activation {
+    if (self.quitting || !self.sessionWantsAudioCapture || self.pendingSessionEndBlock ||
+        token != self.rustBridge.currentSessionToken ||
+        activation != self.audioCaptureManager.activationSequence ||
+        ![self.sessionState hasPrefix:@"recording"]) return;
+
+    float level = 0;
+    SPMicStage stage = [self.audioCaptureManager microphoneStageWithLevel:&level];
+    NSString *display = @"recording_preparing";
+    if (stage == SPMicNoSignal) display = @"recording_no_signal";
+    if (stage == SPMicListening && self.audioCaptureManager.isCapturing) display = @"recording";
+
+    if (![display isEqualToString:self.microphoneDisplayState]) {
+        self.microphoneDisplayState = display;
+        [self.statusBarManager updateState:display];
+        [self.overlayPanel updateState:display];
+        if ([display isEqualToString:@"recording"]) {
+            [self.audioCaptureManager logActivationMilestone:@"listening indicator"];
+            [self.cuePlayer playStart];
+        } else if (stage == SPMicNoSignal) {
+            [self.audioCaptureManager logActivationMilestone:@"still waiting for input signal"];
+        }
+    }
+    if ([display isEqualToString:@"recording"]) {
+        [self.overlayPanel updateMicrophoneLevel:level];
+        self.statusBarManager.microphoneLevel = level;
+    }
+
+    // Sample on the main queue at the capture buffer cadence. Never queue
+    // an unbounded stream of UI work on the audio thread.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC),
+                   dispatch_get_main_queue(), ^{
+        [self refreshMicrophoneForToken:token activation:activation];
+    });
+}
+
+- (void)startRecordingWithMode:(SPSessionModeObjC)mode {
+    self.recordingStartTime = [NSDate date];
+    self.sessionState = mode == SPSessionModeHold ? @"recording_hold" : @"recording_toggle";
+    self.microphoneDisplayState = nil;
+    [self.cuePlayer reloadFeedbackConfig];
+    if (![self beginRustSessionWithMode:mode]) return;
+    [self startAudioCaptureWithRetryIncludingPreRoll:mode == SPSessionModeHold];
+    [self refreshMicrophoneForToken:self.rustBridge.currentSessionToken
+                         activation:self.audioCaptureManager.activationSequence];
+}
+
 - (void)hotkeyMonitorDidDetectHoldStart {
     NSLog(@"[Koe] Hold start detected");
     [self deactivateRawAsrFallbackInteraction];
@@ -503,16 +553,7 @@ static BOOL SPLabFlag(const char *name) {
         [self.audioCaptureManager stopCapture];
     }
 
-    self.recordingStartTime = [NSDate date];
-    self.sessionState = @"recording_hold";
-    [self.cuePlayer reloadFeedbackConfig];
-    [self.cuePlayer playStart];
-    [self.statusBarManager updateState:@"recording"];
-    [self.overlayPanel updateState:@"recording"];
-
-    // Start Rust session + audio capture
-    if (![self beginRustSessionWithMode:SPSessionModeHold]) return;
-    [self startAudioCaptureWithRetryIncludingPreRoll:YES];
+    [self startRecordingWithMode:SPSessionModeHold];
 }
 
 - (BOOL)hotkeyMonitorShouldBufferReturn {
@@ -555,15 +596,7 @@ static BOOL SPLabFlag(const char *name) {
         [self.audioCaptureManager stopCapture];
     }
 
-    self.recordingStartTime = [NSDate date];
-    self.sessionState = @"recording_toggle";
-    [self.cuePlayer reloadFeedbackConfig];
-    [self.cuePlayer playStart];
-    [self.statusBarManager updateState:@"recording"];
-    [self.overlayPanel updateState:@"recording"];
-
-    if (![self beginRustSessionWithMode:SPSessionModeToggle]) return;
-    [self startAudioCaptureWithRetryIncludingPreRoll:NO];
+    [self startRecordingWithMode:SPSessionModeToggle];
 }
 
 - (void)hotkeyMonitorDidDetectTapEnd {
@@ -625,13 +658,13 @@ static BOOL SPLabFlag(const char *name) {
 #pragma mark - SPRustBridgeDelegate
 
 - (void)rustBridgeDidBecomeReady {
-    NSLog(@"[Koe] Session ready (ASR connected)");
+    NSLog(@"[Koe] Session ready to buffer audio");
     // A fresh session invalidates any instant-paste state from a session
     // that was cancelled between its raw paste and its LLM correction.
     self.instantPastedText = nil;
     [self.instantPasteGuard reset];
     if (self.rustBridge.currentSessionToken == self.recognitionMetricSessionToken) {
-        [self.audioCaptureManager logActivationMilestone:@"ASR ready"
+        [self.audioCaptureManager logActivationMilestone:@"session buffer ready"
                                    forActivationSequence:self.recognitionMetricActivationSequence];
     }
 }
@@ -959,6 +992,8 @@ static BOOL SPLabFlag(const char *name) {
 - (void)rustBridgeDidChangeState:(NSString *)state {
     if (self.quitting || self.showingError) return;
     self.sessionState = state;
+    // The Rust recording transition signals buffer availability only.
+    if ([state hasPrefix:@"recording"]) return;
     BOOL isCorrecting = [state isEqualToString:@"correcting"];
     if (isCorrecting) {
         self.llmCorrectionInProgress = YES;

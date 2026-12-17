@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Koe are documented here.
 
+## Unreleased
+
+### Fixed
+
+- When you use a Bluetooth microphone, Koe now waits for an input signal before showing “Listening” or playing the start sound. The waveform follows the microphone level.
+
 ## 1.0.35 - 2026-12-14
 
 ### Changed
